@@ -5,18 +5,21 @@
 import * as THREE from "three";
 import "./ui/styles.css";
 import { FIXED_DT } from "./core/math.ts";
-import type { MatchMode, PlayerSide } from "./core/types.ts";
+import { computeHitboxForChain } from "./combat/collision.ts";
+import type { CapsuleSegment, MatchMode, PlayerSide } from "./core/types.ts";
 import { createFallbackRig, loadVRMFromFile } from "./rig/vrmNormalizer.ts";
 import { loadFBXFromFile, loadFBXFromUrl } from "./rig/fbxLoader.ts";
 import { createStage, updateStage } from "./render/stage.ts";
 import { FightCamera } from "./render/camera.ts";
 import { VFXSystem } from "./render/vfx.ts";
 import { DebugOverlay } from "./render/debugOverlay.ts";
+import { PostOutlineRenderer } from "./render/postOutline.ts";
 import { synthAudio } from "./audio/synthAudio.ts";
 import { Fighter } from "./combat/fighterFSM.ts";
 import { InputBuffer, KeyboardSource, P1_KEYS, P2_KEYS } from "./combat/inputBuffer.ts";
 import { MatchManager } from "./combat/matchManager.ts";
 import { FighterAI, VirtualInputSource, AI_KEYS } from "./ai/fighterAI.ts";
+import { NET_KEYS, NetworkInputSource, WebRTCLobby, packInputs, type LobbyRole } from "./net/webrtcLobby.ts";
 import { Hud, type HudState } from "./ui/hud.ts";
 import type { NormalizedRig } from "./core/types.ts";
 
@@ -39,10 +42,19 @@ const stage = createStage();
 const fightCamera = new FightCamera(window.innerWidth / window.innerHeight);
 const vfx = new VFXSystem(stage.scene);
 const debugOverlay = new DebugOverlay(stage.scene, appEl);
+const postOutline = new PostOutlineRenderer(
+  renderer,
+  window.innerWidth,
+  window.innerHeight,
+  Math.min(window.devicePixelRatio, 2)
+);
 
 function resize(): void {
+  const pr = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(pr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   fightCamera.setAspect(window.innerWidth / window.innerHeight);
+  postOutline.resize(window.innerWidth, window.innerHeight, pr);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -52,11 +64,13 @@ resize();
 // ---------------------------------------------------------------------------
 
 const keyboard = new KeyboardSource();
-const p1Input = new InputBuffer("P1", P1_KEYS, keyboard);
+let p1Input = new InputBuffer("P1", P1_KEYS, keyboard);
 
 const aiSource = new VirtualInputSource();
+const netSource = new NetworkInputSource();
 let p2Input = new InputBuffer("P2", P2_KEYS, keyboard);
 let fighterAI: FighterAI | null = null;
+let onlineRole: LobbyRole | null = null;
 
 function makeFallbackFighter(side: PlayerSide, input: InputBuffer, x: number, facing: 1 | -1): Fighter {
   const rig = createFallbackRig();
@@ -67,26 +81,58 @@ function makeFallbackFighter(side: PlayerSide, input: InputBuffer, x: number, fa
 let p1 = makeFallbackFighter("P1", p1Input, -2.2, 1);
 let p2 = makeFallbackFighter("P2", p2Input, 2.2, -1);
 let match = new MatchManager(p1, p2);
+postOutline.registerFighter("p1", p1.rig.root);
+postOutline.registerFighter("p2", p2.rig.root);
+
+function rebuildFightersWithInputs(mode: MatchMode): void {
+  const prevP1Rig = p1.rig;
+  const prevP2Rig = p2.rig;
+  p1 = new Fighter("P1", prevP1Rig, p1Input, p1.position.x, p1.facing);
+  p2 = new Fighter("P2", prevP2Rig, p2Input, p2.position.x, p2.facing);
+  match = new MatchManager(p1, p2);
+  match.mode = mode;
+}
 
 function swapP2InputForMode(mode: MatchMode): void {
+  if (mode !== "ONLINE") {
+    onlineRole = null;
+    netSource.clear();
+    p1Input = new InputBuffer("P1", P1_KEYS, keyboard);
+  }
   if (mode === "VS_AI") {
     p2Input = new InputBuffer("P2", AI_KEYS, aiSource);
     fighterAI = new FighterAI(aiSource);
+  } else if (mode === "ONLINE") {
+    fighterAI = null;
+    if (onlineRole === "guest") {
+      p1Input = new InputBuffer("P1", NET_KEYS, netSource);
+      p2Input = new InputBuffer("P2", P1_KEYS, keyboard);
+    } else {
+      p1Input = new InputBuffer("P1", P1_KEYS, keyboard);
+      p2Input = new InputBuffer("P2", NET_KEYS, netSource);
+    }
   } else {
     p2Input = new InputBuffer("P2", P2_KEYS, keyboard);
     fighterAI = null;
   }
-  // Rebuild P2 fighter with the new input source but keep its rig/position/stats.
-  const prevRig = p2.rig;
-  const prevHp = p2.hp;
-  const prevTension = p2.tension;
-  const prevX = p2.position.x;
-  p2 = new Fighter("P2", prevRig, p2Input, prevX, p2.facing);
-  p2.hp = prevHp;
-  p2.tension = prevTension;
-  match = new MatchManager(p1, p2);
-  match.mode = mode;
+  rebuildFightersWithInputs(mode);
 }
+
+const lobby = new WebRTCLobby({
+  onStatus: (text) => hud.setOnlineStatus(text),
+  onConnected: (role) => {
+    onlineRole = role;
+    hud.currentMode = "ONLINE";
+    swapP2InputForMode("ONLINE");
+    match.resetRound();
+    hud.setOnlineModalVisible(false);
+  },
+  onDisconnected: () => {
+    onlineRole = null;
+    netSource.clear();
+  },
+  onRemoteMask: (mask) => netSource.setMask(mask),
+});
 
 // ---------------------------------------------------------------------------
 // HUD
@@ -101,8 +147,13 @@ async function swapRig(side: PlayerSide, newRig: NormalizedRig): Promise<void> {
   replacement.hp = fighter.hp;
   replacement.tension = fighter.tension;
   replacement.burst = fighter.burst;
-  if (side === "P1") p1 = replacement;
-  else p2 = replacement;
+  if (side === "P1") {
+    p1 = replacement;
+    postOutline.registerFighter("p1", p1.rig.root);
+  } else {
+    p2 = replacement;
+    postOutline.registerFighter("p2", p2.rig.root);
+  }
   match = new MatchManager(p1, p2);
   match.mode = hud.currentMode;
 }
@@ -128,9 +179,22 @@ const hud = new Hud(
     },
     onModeChange: (mode) => {
       hud.currentMode = mode;
+      if (mode === "ONLINE") {
+        hud.setOnlineModalVisible(true);
+      } else {
+        hud.setOnlineModalVisible(false);
+        lobby.close();
+      }
       swapP2InputForMode(mode);
     },
     onDebugToggle: (enabled) => debugOverlay.setEnabled(enabled),
+    onCreateRoom: () => lobby.createRoom(),
+    onJoinRoom: (code) => lobby.joinRoom(code),
+    onLeaveRoom: () => {
+      lobby.close();
+      onlineRole = null;
+      netSource.clear();
+    },
   },
   420
 );
@@ -147,9 +211,13 @@ Promise.all([
   })
   .catch((err) => console.error("Default FBX load failed, keeping fallback mannequin:", err));
 
-// Mirror F1 key presses (handled inside DebugOverlay) back onto the HUD button state.
+// Mirror F1 key presses (handled inside DebugOverlay) back onto the HUD button state; F2 toggles post-process outlines.
 window.addEventListener("keydown", (e) => {
   if (e.code === "F1") setTimeout(() => hud.syncDebugButton(debugOverlay.enabled), 0);
+  if (e.code === "F2") {
+    e.preventDefault();
+    postOutline.enabled = !postOutline.enabled;
+  }
 });
 
 swapP2InputForMode("VS_AI");
@@ -183,6 +251,7 @@ function playMatchEvents(): void {
           synthAudio.playHitCounter();
           fightCamera.triggerDutchCut();
           fightCamera.triggerCounterFlash();
+          postOutline.triggerPreset(ev.side === "P1" ? "p2" : "p1", "counter");
         } else {
           synthAudio.playHitHeavy();
         }
@@ -198,21 +267,26 @@ function playMatchEvents(): void {
         const f = ev.side === "P1" ? p1 : p2;
         synthAudio.playRomanCancel();
         vfx.spawnRomanCancelSphere(new THREE.Vector3(f.position.x, 1.0, 0));
+        postOutline.triggerPreset(ev.side === "P1" ? "p1" : "p2", "romanCancel");
         break;
       }
       case "burst": {
         const f = ev.side === "P1" ? p1 : p2;
         vfx.spawnBurstRing(new THREE.Vector3(f.position.x, 1.0, 0));
+        postOutline.triggerPreset(ev.side === "P1" ? "p1" : "p2", "burst");
         break;
       }
       case "ko": {
         synthAudio.playKO();
         const defender = ev.side === "P1" ? p1 : p2;
         fightCamera.triggerKOOrbit(new THREE.Vector3(defender.position.x, 1.2, 0));
+        postOutline.triggerPreset(ev.side === "P1" ? "p1" : "p2", "ko");
         for (const cal of match.callouts) hud.showCallout(cal);
         break;
       }
       case "roundStart":
+        fightCamera.resetKOOrbit();
+        break;
       case "roundEnd":
         break;
     }
@@ -224,6 +298,9 @@ function playMatchEvents(): void {
 }
 
 function fixedTick(): void {
+  if (lobby.isConnected) {
+    lobby.sendInputMask(packInputs(keyboard, P1_KEYS));
+  }
   if (fighterAI) fighterAI.tick(p2, p1);
   p1Input.tick(p1.facing);
   p2Input.tick(p2.facing);
@@ -273,9 +350,20 @@ function render(dt: number): void {
   updateLimbSmears();
   vfx.update();
 
+  const activeHitboxes: CapsuleSegment[] = [];
+  for (const f of [p1, p2]) {
+    const chain = f.getActiveHitboxChain();
+    if (chain && f.currentMove) {
+      const seg: CapsuleSegment = { a: new THREE.Vector3(), b: new THREE.Vector3(), radius: 0 };
+      if (computeHitboxForChain(f.rig, chain, f.currentMove.hitboxRadius, seg)) {
+        activeHitboxes.push(seg);
+      }
+    }
+  }
+
   debugOverlay.updateCapsules(
     [...Object.values(p1.hurtboxes), ...Object.values(p2.hurtboxes)],
-    [],
+    activeHitboxes,
     []
   );
 
@@ -306,7 +394,15 @@ function render(dt: number): void {
     advantage: null,
   });
 
-  renderer.render(stage.scene, fightCamera.camera);
+  if (p1.state === "ATTACK_STARTUP" && p1.moveFrame === 1 && (p1.currentMove?.id === "5D" || p1.currentMove?.id === "j.D")) {
+    postOutline.triggerPreset("p1", "dust");
+  }
+  if (p2.state === "ATTACK_STARTUP" && p2.moveFrame === 1 && (p2.currentMove?.id === "5D" || p2.currentMove?.id === "j.D")) {
+    postOutline.triggerPreset("p2", "dust");
+  }
+
+  postOutline.update(dt);
+  postOutline.render(stage.scene, fightCamera.camera);
 }
 
 function loop(now: number): void {

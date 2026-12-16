@@ -67,12 +67,13 @@ export class FightCamera {
   /** dt here is real (unscaled) seconds for smooth camera motion even during slow-mo KO. */
   update(p1x: number, p2x: number, p1y: number, p2y: number, dt: number): void {
     if (this.koOrbitActive) {
-      this.koOrbitAngle += dt * 0.5;
-      const radius = 4.5;
+      this.koOrbitAngle += dt * 0.9;
+      const yaw = Math.sin(Math.min(this.koOrbitAngle, Math.PI * 0.5)) * 0.55;
+      const radius = 4.4;
       this.camera.position.set(
-        this.koOrbitCenter.x + Math.sin(this.koOrbitAngle) * radius,
-        this.koOrbitCenter.y + 1.6,
-        this.koOrbitCenter.z + Math.cos(this.koOrbitAngle) * radius
+        this.koOrbitCenter.x + Math.sin(yaw) * radius,
+        this.koOrbitCenter.y + 1.1,
+        this.koOrbitCenter.z + Math.cos(yaw) * radius
       );
       this.camera.lookAt(this.koOrbitCenter);
       return;

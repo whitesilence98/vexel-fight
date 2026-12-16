@@ -228,7 +228,7 @@ export interface CapsuleSegment {
   radius: number;
 }
 
-export type MatchMode = "VS_AI" | "LOCAL_2P" | "TRAINING";
+export type MatchMode = "VS_AI" | "LOCAL_2P" | "TRAINING" | "ONLINE";
 
 export interface RoundCallout {
   text: string;

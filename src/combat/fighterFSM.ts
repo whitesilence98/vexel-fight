@@ -272,10 +272,26 @@ export class Fighter {
   }
 
   private updateDashLike(simSpeedScale: number): void {
-    this.position.x += this.velocity.x * simSpeedScale;
-    this.velocity.x *= 0.9; // decelerate across the dash window
-    if (this.stateTimer > 14) {
-      this.setState("IDLE");
+    const dir = this.readInputDir();
+    const holdingForward = dir === 6 || dir === 9 || dir === 3;
+
+    if (this.state === "DASH") {
+      if (holdingForward) {
+        this.velocity.x = DASH_SPEED * this.facing;
+      } else {
+        this.velocity.x *= 0.84;
+      }
+      this.position.x += this.velocity.x * simSpeedScale;
+      if (this.stateTimer > 16 && !holdingForward) {
+        this.setState("IDLE");
+      }
+    } else {
+      // BACKDASH: fixed-length hop back
+      this.position.x += this.velocity.x * simSpeedScale;
+      this.velocity.x *= 0.9;
+      if (this.stateTimer > 16) {
+        this.setState("IDLE");
+      }
     }
     if (this.tryStartAttackFromInput()) return;
   }
@@ -389,11 +405,26 @@ export class Fighter {
     return true;
   }
 
-  private updateAttack(_simSpeedScale: number): void {
+  private updateAttack(simSpeedScale: number): void {
     if (!this.currentMove) {
-      this.setState("IDLE");
+      this.setState(this.position.y > 0 ? "AIRBORNE" : "IDLE");
       return;
     }
+
+    if (this.position.y > 0 || this.velocity.y !== 0) {
+      this.position.x += this.velocity.x * simSpeedScale;
+      this.velocity.y += GRAVITY * simSpeedScale;
+      this.position.y += this.velocity.y * simSpeedScale;
+      if (this.position.y <= 0) {
+        this.position.y = 0;
+        this.velocity.set(0, 0, 0);
+        this.justLandedFrames = 10;
+        this.currentMove = null;
+        this.setState("IDLE");
+        return;
+      }
+    }
+
     const move = this.currentMove;
     this.moveFrame++;
     this.invincible = move.invincibleFrames > this.moveFrame;
@@ -406,6 +437,7 @@ export class Fighter {
       if (this.state !== "ATTACK_STARTUP") this.setState("ATTACK_STARTUP");
     } else if (this.moveFrame <= activeEnd) {
       if (this.state !== "ATTACK_ACTIVE") this.setState("ATTACK_ACTIVE");
+      if (this.lastMoveHitLanded && this.tryGatlingCancel()) return;
       if (move.isProjectile && this.projectileSpawnRequest) {
         // spawn handled by matchManager, which clears projectileSpawnRequest after reading it.
       }
@@ -414,7 +446,7 @@ export class Fighter {
       if (this.tryGatlingCancel()) return;
     } else {
       this.currentMove = null;
-      this.setState("IDLE");
+      this.setState(this.position.y > 0 ? "AIRBORNE" : "IDLE");
     }
   }
 
@@ -617,10 +649,10 @@ export class Fighter {
         play("Walk", { loop: true, timeScale: -0.95, fadeDuration: 0.08 });
         break;
       case "DASH":
-        play("Sprint", { loop: true, timeScale: 1.35, fadeDuration: 0.05 });
+        play("Sprint", { loop: true, timeScale: 1.75, fadeDuration: 0.06 });
         break;
       case "BACKDASH":
-        play("Sprint", { loop: true, timeScale: -1.25, fadeDuration: 0.05 });
+        play("Jump_Take-Off", { loop: false, timeScale: 1.8, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "CROUCH":
         play("Crouch_Idle", { loop: true, timeScale: 1, fadeDuration: 0.08 });

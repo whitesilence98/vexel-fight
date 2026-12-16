@@ -11,6 +11,9 @@ export interface HudCallbacks {
   onVRMReset: (side: "P1" | "P2") => void;
   onModeChange: (mode: MatchMode) => void;
   onDebugToggle: (enabled: boolean) => void;
+  onCreateRoom: () => Promise<string>;
+  onJoinRoom: (code: string) => Promise<void>;
+  onLeaveRoom: () => void;
 }
 
 export interface HudState {
@@ -50,6 +53,9 @@ export class Hud {
   private calloutLayer!: HTMLDivElement;
   private debugBtn!: HTMLButtonElement;
   private cheatSheet!: HTMLDivElement;
+  private onlineModal!: HTMLDivElement;
+  private onlineCodeBox!: HTMLDivElement;
+  private onlineStatus!: HTMLDivElement;
 
   private debugEnabled = false;
   private displayedP1Hp: number;
@@ -68,6 +74,7 @@ export class Hud {
     this.buildCalloutLayer();
     this.buildUtilityBar();
     this.buildCheatSheet();
+    this.buildOnlineModal();
   }
 
   private buildTopBar(): void {
@@ -168,8 +175,13 @@ export class Hud {
 
     const center = document.createElement("div");
     center.className = "utility-group";
-    const modes: MatchMode[] = ["VS_AI", "LOCAL_2P", "TRAINING"];
-    const labels: Record<MatchMode, string> = { VS_AI: "VS AI", LOCAL_2P: "2P LOCAL", TRAINING: "TRAINING" };
+    const modes: MatchMode[] = ["VS_AI", "LOCAL_2P", "TRAINING", "ONLINE"];
+    const labels: Record<MatchMode, string> = {
+      VS_AI: "VS AI",
+      LOCAL_2P: "2P LOCAL",
+      TRAINING: "TRAINING",
+      ONLINE: "ONLINE",
+    };
     const modeButtons: HTMLButtonElement[] = [];
     for (const m of modes) {
       const btn = document.createElement("button");
@@ -241,6 +253,96 @@ export class Hud {
       <strong>F1:</strong> toggle hitbox/hurtbox debug overlay
     `;
     this.root.appendChild(this.cheatSheet);
+  }
+
+  private buildOnlineModal(): void {
+    const modal = document.createElement("div");
+    modal.className = "panel online-modal";
+    this.onlineModal = modal;
+
+    const title = document.createElement("div");
+    title.className = "online-title";
+    title.innerHTML = `<span>ONLINE P2P LOBBY</span>`;
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "btn";
+    closeBtn.textContent = "X";
+    closeBtn.onclick = () => modal.classList.remove("visible");
+    title.appendChild(closeBtn);
+    modal.appendChild(title);
+
+    const hostRow = document.createElement("div");
+    hostRow.className = "online-row";
+    const createBtn = document.createElement("button");
+    createBtn.className = "btn";
+    createBtn.textContent = "CREATE ROOM";
+    const codeBox = document.createElement("div");
+    codeBox.className = "online-code-box";
+    codeBox.textContent = "------";
+    this.onlineCodeBox = codeBox;
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "btn";
+    copyBtn.textContent = "COPY";
+    copyBtn.onclick = () => {
+      if (codeBox.textContent && codeBox.textContent !== "------") {
+        void navigator.clipboard.writeText(codeBox.textContent);
+        this.setOnlineStatus(`Copied ${codeBox.textContent}`);
+      }
+    };
+    createBtn.onclick = () => {
+      void this.callbacks.onCreateRoom().then((code) => {
+        codeBox.textContent = code;
+      });
+    };
+    hostRow.appendChild(createBtn);
+    hostRow.appendChild(codeBox);
+    hostRow.appendChild(copyBtn);
+    modal.appendChild(hostRow);
+
+    const joinRow = document.createElement("div");
+    joinRow.className = "online-row";
+    const codeInput = document.createElement("input");
+    codeInput.className = "online-input";
+    codeInput.placeholder = "ENTER CODE (E.G. VX-492A)";
+    const joinBtn = document.createElement("button");
+    joinBtn.className = "btn";
+    joinBtn.textContent = "JOIN";
+    joinBtn.onclick = () => {
+      if (codeInput.value.trim()) {
+        void this.callbacks.onJoinRoom(codeInput.value.trim());
+      }
+    };
+    joinRow.appendChild(codeInput);
+    joinRow.appendChild(joinBtn);
+    modal.appendChild(joinRow);
+
+    const footerRow = document.createElement("div");
+    footerRow.className = "online-row";
+    const status = document.createElement("div");
+    status.className = "online-status";
+    status.style.flex = "1";
+    status.textContent = "Create a room or enter an invite code.";
+    this.onlineStatus = status;
+    const leaveBtn = document.createElement("button");
+    leaveBtn.className = "btn";
+    leaveBtn.textContent = "DISCONNECT";
+    leaveBtn.onclick = () => {
+      this.callbacks.onLeaveRoom();
+      codeBox.textContent = "------";
+      this.setOnlineStatus("Disconnected");
+    };
+    footerRow.appendChild(status);
+    footerRow.appendChild(leaveBtn);
+    modal.appendChild(footerRow);
+
+    this.root.appendChild(modal);
+  }
+
+  setOnlineModalVisible(visible: boolean): void {
+    this.onlineModal.classList.toggle("visible", visible);
+  }
+
+  setOnlineStatus(text: string): void {
+    this.onlineStatus.textContent = text;
   }
 
   /** Enables global drag-and-drop of .vrm files anywhere over the canvas host for P1 (left half) / P2 (right half). */

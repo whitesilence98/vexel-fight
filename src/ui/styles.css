@@ -227,10 +227,11 @@ html, body {
   left: 10px;
   right: 10px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 6px 10px;
-  gap: 10px;
+  gap: 8px;
 }
 
 .utility-group {
@@ -253,6 +254,9 @@ html, body {
   border-color: #49e0ff;
   color: #49e0ff;
 }
+.btn:focus {
+  outline: none;
+}
 .btn.active {
   background: rgba(73, 224, 255, 0.18);
   border-color: #49e0ff;
@@ -267,7 +271,7 @@ html, body {
 input[type="file"] {
   font-size: 10px;
   color: #d9e4f0;
-  max-width: 120px;
+  max-width: 175px;
 }
 
 .cheat-sheet {
@@ -282,4 +286,62 @@ input[type="file"] {
 }
 .cheat-sheet.visible {
   display: block;
+}
+
+/* --- Online Invite Lobby Modal --- */
+.online-modal {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 340px;
+  padding: 14px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 60;
+}
+.online-modal.visible {
+  display: flex;
+}
+.online-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #49e0ff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.online-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.online-input {
+  flex: 1;
+  background: rgba(5, 8, 14, 0.9);
+  border: 1px solid rgba(120, 160, 220, 0.45);
+  color: #ffffff;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.online-code-box {
+  flex: 1;
+  padding: 6px 8px;
+  background: rgba(5, 8, 14, 0.9);
+  border: 1px solid rgba(73, 224, 255, 0.45);
+  color: #ffd34d;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.online-status {
+  font-size: 11px;
+  color: #8fb0d8;
+  min-height: 16px;
 }

@@ -133,6 +133,13 @@ class FbxClipRig implements NormalizedRig {
   update(dt: number): void {
     const safeDt = Math.min(dt, 0.033);
     this.mixer.update(safeDt);
+    // Strip horizontal root motion from baked FBX clips so Sprint/Walk/etc.
+    // never snap back to origin when looping or transitioning to Idle.
+    const hips = this.bones.hips;
+    if (hips) {
+      hips.node.position.x = hips.restPos.x;
+      hips.node.position.z = hips.restPos.z;
+    }
   }
 
   dispose(): void {

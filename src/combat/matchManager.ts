@@ -113,7 +113,11 @@ export class MatchManager {
       if (this.simSpeedTimer === 0) this.simSpeedScale = 1;
     }
 
-    this.roundTime = Math.max(0, this.roundTime - FIXED_DT);
+    if (this.mode !== "TRAINING") {
+      this.roundTime = Math.max(0, this.roundTime - FIXED_DT);
+    } else if (!this.p2.isInHitstunOrBlock && this.p2.state === "IDLE") {
+      this.setTrainingRefill();
+    }
 
     // Each fighter's own scale: Roman Cancel slows only the *caught* opponent,
     // approximated here as a global scale since we already gate by proximity above.
