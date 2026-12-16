@@ -22,6 +22,8 @@ import { FighterAI, VirtualInputSource, AI_KEYS } from "./ai/fighterAI.ts";
 import { NET_KEYS, NetworkInputSource, WebRTCLobby, packInputs, type LobbyRole } from "./net/webrtcLobby.ts";
 import { Hud, type HudState } from "./ui/hud.ts";
 import type { NormalizedRig } from "./core/types.ts";
+import { CurveEditor } from "./forge/curveEditor.ts";
+import { forgedMoveToBlueprint } from "./forge/frameBalancer.ts";
 
 // ---------------------------------------------------------------------------
 // DOM / renderer bootstrap
@@ -188,6 +190,10 @@ const hud = new Hud(
       swapP2InputForMode(mode);
     },
     onDebugToggle: (enabled) => debugOverlay.setEnabled(enabled),
+    onForgeToggle: () => {
+      if (curveEditor.visible) curveEditor.close();
+      else curveEditor.open(p1.rig, p1.position, p1.facing, 0);
+    },
     onCreateRoom: () => lobby.createRoom(),
     onJoinRoom: (code) => lobby.joinRoom(code),
     onLeaveRoom: () => {
@@ -199,6 +205,28 @@ const hud = new Hud(
   420
 );
 hud.enableGlobalDragDrop(canvasHost);
+
+let pendingRoundReset = false;
+const curveEditor = new CurveEditor(
+  stage.scene,
+  fightCamera.camera,
+  renderer.domElement,
+  appEl,
+  {
+    onCommitSlot: (slot, curve, data) => {
+      p1.setForgedMove(slot, forgedMoveToBlueprint(curve, data));
+    },
+    onPreviewMove: (curve, data) => {
+      p1.triggerMove(forgedMoveToBlueprint(curve, data));
+    },
+    onClose: () => {
+      if (pendingRoundReset) {
+        pendingRoundReset = false;
+        match.resetRound();
+      }
+    },
+  }
+);
 
 // Load the rigged 20-clip FBX for both P1 and P2 on boot.
 Promise.all([
@@ -217,6 +245,11 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "F2") {
     e.preventDefault();
     postOutline.enabled = !postOutline.enabled;
+  }
+  if (e.code === "F3") {
+    e.preventDefault();
+    if (curveEditor.visible) curveEditor.close();
+    else curveEditor.open(p1.rig, p1.position, p1.facing, 0);
   }
 });
 
@@ -311,7 +344,12 @@ function fixedTick(): void {
   if (roundEnded) {
     const winner = match.matchWinner();
     if (!winner) {
-      setTimeout(() => match.resetRound(), 1500);
+      pendingRoundReset = true;
+      setTimeout(() => {
+        if (pendingRoundReset) {
+          curveEditor.open(p1.rig, p1.position, p1.facing, 15);
+        }
+      }, 1200);
     }
   }
 
@@ -345,6 +383,7 @@ function updateLimbSmears(): void {
 
 function render(dt: number): void {
   elapsedTime += dt;
+  curveEditor.update(dt);
   updateStage(stage, elapsedTime);
   fightCamera.update(p1.position.x, p2.position.x, p1.position.y, p2.position.y, dt);
   updateLimbSmears();

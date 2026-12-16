@@ -204,7 +204,10 @@ export interface MoveBlueprint {
   isSpecial: boolean;
   isProjectile: boolean;
   projectileSpeed?: number;
+  tensionCost?: number;
   keyframes: MoveKeyframe[];
+  forgedCurve?: import("../forge/types.ts").ForgedCurveInput;
+  forgedData?: import("../forge/types.ts").ForgedFrameData;
 }
 
 // ---------------------------------------------------------------------------

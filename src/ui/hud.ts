@@ -11,6 +11,7 @@ export interface HudCallbacks {
   onVRMReset: (side: "P1" | "P2") => void;
   onModeChange: (mode: MatchMode) => void;
   onDebugToggle: (enabled: boolean) => void;
+  onForgeToggle?: () => void;
   onCreateRoom: () => Promise<string>;
   onJoinRoom: (code: string) => Promise<void>;
   onLeaveRoom: () => void;
@@ -198,6 +199,12 @@ export class Hud {
 
     const right = document.createElement("div");
     right.className = "utility-group";
+    const forgeBtn = document.createElement("button");
+    forgeBtn.className = "btn";
+    forgeBtn.textContent = "FORGE (F3)";
+    forgeBtn.onclick = () => this.callbacks.onForgeToggle?.();
+    right.appendChild(forgeBtn);
+
     const helpBtn = document.createElement("button");
     helpBtn.className = "btn";
     helpBtn.textContent = "CONTROLS";

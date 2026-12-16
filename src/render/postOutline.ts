@@ -49,8 +49,8 @@ const P1_MASK_COLOR = 0xff0000;
 const P2_MASK_COLOR = 0x00ff00;
 
 const DEFAULT_STYLES: Record<FighterSlot, OutlineStyle> = {
-  p1: { color: 0x38bdf8, thickness: 2.0, opacity: 0.65, glow: 0.0 },
-  p2: { color: 0xfb7185, thickness: 2.0, opacity: 0.65, glow: 0.0 },
+  p1: { color: 0x000000, thickness: 1.25, opacity: 0.9, glow: 0.0 },
+  p2: { color: 0x000000, thickness: 1.25, opacity: 0.9, glow: 0.0 },
 };
 
 const PRESET_STYLES: Record<Exclude<OutlinePreset, "default">, { style: OutlineStyle; duration: number; pulse: number }> = {

@@ -16,6 +16,7 @@ import { FIXED_DT, clamp } from "../core/math.ts";
 import { InputBuffer } from "./inputBuffer.ts";
 import { getMove } from "./moveData.ts";
 import { evaluatePose, type LocomotionMode, type PoseContext } from "../rig/poseEvaluator.ts";
+import { evaluateForgedSplinePose } from "../forge/splineEvaluator.ts";
 import {
   applyBlink,
   applyStateExpression,
@@ -172,18 +173,39 @@ export class Fighter {
     this.decayTension();
     if (this.justLandedFrames > 0) this.justLandedFrames--;
     this.updateHurtboxWorld();
-    if (this.rig.hasClips) {
+    const isForgedAttack =
+      !!(this.currentMove?.forgedCurve && this.currentMove?.forgedData) &&
+      (this.state === "ATTACK_STARTUP" ||
+        this.state === "ATTACK_ACTIVE" ||
+        this.state === "ATTACK_RECOVERY");
+
+    if (isForgedAttack) {
+      this.rig.update(FIXED_DT);
+      evaluateForgedSplinePose({
+        rig: this.rig,
+        facing: this.facing,
+        rootPos: this.position,
+        curve: this.currentMove!.forgedCurve!,
+        frameData: this.currentMove!.forgedData!,
+        elapsedFrames: this.moveFrame,
+      });
+      if (this.hitReaction.vibrationFrames > 0) {
+        this.hitReaction.vibrationFrames--;
+        this.rig.root.position.x += (Math.random() - 0.5) * this.hitReaction.vibrationAmp;
+      }
+    } else if (this.rig.hasClips) {
       this.driveClips();
       if (this.hitReaction.vibrationFrames > 0) {
         this.hitReaction.vibrationFrames--;
         this.rig.root.position.x += (Math.random() - 0.5) * this.hitReaction.vibrationAmp;
       }
+      this.rig.update(FIXED_DT);
     } else {
       this.drivePose(opponentX);
       tickHitReaction(this.rig, this.hitReaction, FIXED_DT, this.rig.root);
       applyBlink(this.rig, this.hitReaction);
+      this.rig.update(FIXED_DT);
     }
-    this.rig.update(FIXED_DT);
   }
 
   private decayTension(): void {
@@ -329,6 +351,20 @@ export class Fighter {
 
   // --- Attacks / Gatling ------------------------------------------------
 
+  private customMoves: Partial<Record<string, MoveBlueprint>> = {};
+
+  setForgedMove(slot: string, move: MoveBlueprint): void {
+    this.customMoves[slot] = move;
+  }
+
+  triggerMove(move: MoveBlueprint): boolean {
+    return this.startMove(move, false, true);
+  }
+
+  private resolveMove(id: string): MoveBlueprint | undefined {
+    return this.customMoves[id] ?? getMove(id);
+  }
+
   private buttonToMoveId(btn: string, dir: number): string | null {
     const low = dir === 1 || dir === 2 || dir === 3;
     const air = this.isAirborne;
@@ -346,10 +382,10 @@ export class Fighter {
 
     const motion = this.input.parseMotion();
     if (this.input.justPressed("S") && motion === "236" && !this.isAirborne) {
-      return this.startMove(getMove("236S")!);
+      return this.startMove(this.resolveMove("236S")!);
     }
     if (this.input.justPressed("HS") && motion === "623" && !this.isAirborne) {
-      return this.startMove(getMove("623HS")!);
+      return this.startMove(this.resolveMove("623HS")!);
     }
     if (this.input.justPressed("P") && dir === 6 && !this.isAirborne) {
       return this.startMove(getMove("6P")!);
@@ -377,10 +413,10 @@ export class Fighter {
     const dir = this.readInputDir();
     const motion = this.input.parseMotion();
     if (this.input.justPressed("S") && motion === "236" && this.currentMove.cancelRoutes.includes("236S")) {
-      return this.startMove(getMove("236S")!, true);
+      return this.startMove(this.resolveMove("236S")!, true);
     }
     if (this.input.justPressed("HS") && motion === "623" && this.currentMove.cancelRoutes.includes("623HS")) {
-      return this.startMove(getMove("623HS")!, true);
+      return this.startMove(this.resolveMove("623HS")!, true);
     }
     for (const btn of ["P", "K", "S", "HS"] as const) {
       if (this.input.justPressed(btn)) {
@@ -394,7 +430,12 @@ export class Fighter {
     return false;
   }
 
-  private startMove(move: MoveBlueprint, isCancel = false): boolean {
+  private startMove(move: MoveBlueprint, isCancel = false, freePreview = false): boolean {
+    const cost = move.tensionCost ?? 0;
+    if (!freePreview && cost > 0) {
+      if (this.tension < cost) return false;
+      this.tension = Math.max(0, this.tension - cost);
+    }
     this.currentMove = move;
     this.moveFrame = 0;
     this.lastMoveHitLanded = false;
@@ -602,34 +643,6 @@ export class Fighter {
     updateHurtboxes(this.rig, this.hurtboxes);
   }
 
-  private mapMoveToClip(moveId: string): string {
-    switch (moveId) {
-      case "5P":
-      case "2P":
-      case "j.P":
-        return "Punch_Jab";
-      case "5K":
-      case "2K":
-      case "6P":
-      case "j.K":
-        return "Punch_Cross";
-      case "5S":
-      case "2S":
-      case "236S":
-      case "j.S":
-        return "Sword_Slash";
-      case "5HS":
-      case "2HS":
-      case "5D":
-      case "2D":
-      case "623HS":
-      case "j.HS":
-      case "j.D":
-      default:
-        return "Punch_Hook";
-    }
-  }
-
   private driveClips(): void {
     const play = this.rig.playClip?.bind(this.rig);
     if (!play) return;
@@ -637,37 +650,37 @@ export class Fighter {
     switch (this.state) {
       case "IDLE":
         if (this.justLandedFrames > 0) {
-          play("Jump_Landing", { loop: false, timeScale: 2.2, fadeDuration: 0.05 });
+          play("LANDING", { loop: false, timeScale: 2.2, fadeDuration: 0.05 });
         } else {
-          play("Idle", { loop: true, timeScale: 1, fadeDuration: 0.1 });
+          play("IDLE", { loop: true, timeScale: 1, fadeDuration: 0.1 });
         }
         break;
       case "WALK_F":
-        play("Walk", { loop: true, timeScale: 1.15, fadeDuration: 0.08 });
+        play("WALK", { loop: true, timeScale: 1.15, fadeDuration: 0.08 });
         break;
       case "WALK_B":
-        play("Walk", { loop: true, timeScale: -0.95, fadeDuration: 0.08 });
+        play("WALK", { loop: true, timeScale: -0.95, fadeDuration: 0.08 });
         break;
       case "DASH":
-        play("Sprint", { loop: true, timeScale: 1.75, fadeDuration: 0.06 });
+        play("DASH", { loop: true, timeScale: 1.75, fadeDuration: 0.06 });
         break;
       case "BACKDASH":
-        play("Jump_Take-Off", { loop: false, timeScale: 1.8, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
+        play("BACKDASH", { loop: false, timeScale: 1.8, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "CROUCH":
-        play("Crouch_Idle", { loop: true, timeScale: 1, fadeDuration: 0.08 });
+        play("CROUCH", { loop: true, timeScale: 1, fadeDuration: 0.08 });
         break;
       case "JUMP_SQUAT":
-        play("Jump_Take-Off", { loop: false, timeScale: 2.5, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
+        play("JUMP_SQUAT", { loop: false, timeScale: 2.5, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "AIRBORNE":
-        play("Jump_Air", { loop: true, timeScale: 1, fadeDuration: 0.08 });
+        play("AIRBORNE", { loop: true, timeScale: 1, fadeDuration: 0.08 });
         break;
       case "ATTACK_STARTUP":
       case "ATTACK_ACTIVE":
       case "ATTACK_RECOVERY":
         if (this.currentMove) {
-          const clipName = this.mapMoveToClip(this.currentMove.id);
+          const clipName = this.currentMove.id;
           const totalSec = Math.max((this.currentMove.startup + this.currentMove.active + this.currentMove.recovery) / 60, 0.15);
           const clipDur = this.rig.getClipDuration?.(clipName) ?? 0.5;
           const timeScale = clamp(clipDur / totalSec, 0.8, 3.5);
@@ -680,10 +693,10 @@ export class Fighter {
         }
         break;
       case "BLOCKSTUN":
-        play("Sword_Block", { loop: false, timeScale: 1.4, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
+        play("BLOCKSTUN", { loop: false, timeScale: 1.4, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "HITSTUN":
-        play(this.lastHitHeight === "high" ? "Hit_Head" : "Hit_Chest", {
+        play(this.lastHitHeight === "high" ? "HIT_HIGH" : "HIT_MID", {
           loop: false,
           timeScale: 1.2,
           fadeDuration: 0.03,
@@ -691,21 +704,21 @@ export class Fighter {
         });
         break;
       case "LAUNCHED":
-        play("Hit_Knockback", { loop: false, timeScale: 1.1, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
+        play("LAUNCHED", { loop: false, timeScale: 1.1, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "KNOCKDOWN":
       case "KO":
-        play("Death_Fall", { loop: false, timeScale: 1.2, fadeDuration: 0.06, clampWhenFinished: true, restart: this.stateTimer <= 1 });
+        play("KO", { loop: false, timeScale: 1.2, fadeDuration: 0.06, clampWhenFinished: true, restart: this.stateTimer <= 1 });
         break;
       case "WAKEUP":
-        play("Get_Up", { loop: false, timeScale: 2.0, fadeDuration: 0.06, restart: this.stateTimer <= 1 });
+        play("WAKEUP", { loop: false, timeScale: 2.0, fadeDuration: 0.06, restart: this.stateTimer <= 1 });
         break;
       case "ROMAN_CANCEL":
       case "BURST":
-        play("Jump_Take-Off", { loop: false, timeScale: 2.0, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
+        play(this.state, { loop: false, timeScale: 2.0, fadeDuration: 0.04, restart: this.stateTimer <= 1 });
         break;
       case "VICTORY":
-        play("Clap", { loop: true, timeScale: 1, fadeDuration: 0.12 });
+        play("VICTORY", { loop: true, timeScale: 1, fadeDuration: 0.12 });
         break;
     }
   }
@@ -748,7 +761,18 @@ export class Fighter {
       attack,
       opponentDirLocal: opponentDir,
     };
-    evaluatePose(ctx);
+    if (attack && attack.move.forgedCurve && attack.move.forgedData) {
+      evaluateForgedSplinePose({
+        rig: this.rig,
+        facing: this.facing,
+        rootPos: this.position,
+        curve: attack.move.forgedCurve,
+        frameData: attack.move.forgedData,
+        elapsedFrames: attack.elapsedFrames,
+      });
+    } else {
+      evaluatePose(ctx);
+    }
 
     // Expression hooks tied to FSM state (angry on attack startup already set by keyframes;
     // this covers hitstun/KO/victory which keyframes don't drive).

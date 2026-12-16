@@ -56,6 +56,29 @@ function computeSegmentLengths(bones: Partial<Record<HumanBoneName, BoneRest>>):
   };
 }
 
+const CLIP_ALIASES: Record<string, string[]> = {
+  Idle: ["IDLE"],
+  Walk: ["WALK"],
+  Sprint: ["DASH"],
+  Crouch_Idle: ["CROUCH"],
+  "Jump_Take-Off": ["JUMP_SQUAT", "BACKDASH", "ROMAN_CANCEL", "BURST"],
+  Jump_Air: ["AIRBORNE"],
+  Jump_Landing: ["LANDING"],
+  Punch_Jab: ["5P", "2P", "j.P"],
+  Punch_Cross: ["5K", "2K", "6P", "j.K"],
+  Sword_Slash: ["5S", "2S", "236S", "j.S"],
+  Punch_Hook: ["5HS", "2HS", "5D", "2D", "623HS", "j.HS", "j.D"],
+  Sword_Block: ["BLOCKSTUN"],
+  Hit_Head: ["HIT_HIGH"],
+  Hit_Chest: ["HIT_MID"],
+  Hit_Knockback: ["LAUNCHED"],
+  Death_Fall: ["KO", "KNOCKDOWN"],
+  Get_Up: ["WAKEUP"],
+  Clap: ["VICTORY"],
+  Wave: ["TAUNT"],
+  Dance: ["VICTORY_ALT"],
+};
+
 class FbxClipRig implements NormalizedRig {
   readonly root: THREE.Group;
   readonly bones: Partial<Record<HumanBoneName, BoneRest>>;
@@ -85,6 +108,13 @@ class FbxClipRig implements NormalizedRig {
       const action = this.mixer.clipAction(clip);
       this.actions.set(clip.name, action);
       this.clipDurations.set(clip.name, clip.duration);
+      const aliases = CLIP_ALIASES[clip.name];
+      if (aliases) {
+        for (const alias of aliases) {
+          this.actions.set(alias, action);
+          this.clipDurations.set(alias, clip.duration);
+        }
+      }
     }
   }
 
@@ -222,7 +252,7 @@ function wrapFbxModel(model: THREE.Group, tintHex?: number): NormalizedRig {
 
   const segments = computeSegmentLengths(bones);
   const rig = new FbxClipRig(root, model, bones, segments, model.animations ?? []);
-  rig.playClip("Idle", { loop: true, fadeDuration: 0 });
+  rig.playClip("IDLE", { loop: true, fadeDuration: 0 });
   return rig;
 }
 
