@@ -4,6 +4,7 @@
 
 import * as THREE from "three";
 import "./ui/styles.css";
+import "./ui/theme.css";
 import { FIXED_DT } from "./core/math.ts";
 import { computeHitboxForChain } from "./combat/collision.ts";
 import type { CapsuleSegment, MatchMode, PlayerSide } from "./core/types.ts";
@@ -22,6 +23,17 @@ import { FighterAI, VirtualInputSource, AI_KEYS } from "./ai/fighterAI.ts";
 import { NET_KEYS, NetworkInputSource, WebRTCLobby, packInputs, type LobbyRole } from "./net/webrtcLobby.ts";
 import { Hud, type HudState } from "./ui/hud.ts";
 import type { NormalizedRig } from "./core/types.ts";
+import { appStore } from "./app/appStore.ts";
+import { CameraDirector } from "./app/cameraDirector.ts";
+import { createGameplayBridge } from "./app/gameplayBridge.ts";
+import { UiManager } from "./ui/uiManager.ts";
+import { TitleScreen } from "./ui/screens/titleScreen.ts";
+import { MainMenuScreen } from "./ui/screens/mainMenu.ts";
+import { LobbyScreen } from "./ui/screens/lobbyScreen.ts";
+import { CharSelectScreen } from "./ui/screens/charSelect.ts";
+import { VsSplashScreen } from "./ui/screens/vsSplash.ts";
+import { PauseAndSettingsOverlay } from "./ui/screens/pauseAndSettings.ts";
+import { PostMatchScreen } from "./ui/screens/postMatch.ts";
 import { CurveEditor } from "./forge/curveEditor.ts";
 import { forgedMoveToBlueprint } from "./forge/frameBalancer.ts";
 
@@ -256,6 +268,127 @@ window.addEventListener("keydown", (e) => {
 swapP2InputForMode("VS_AI");
 
 // ---------------------------------------------------------------------------
+// Shell UI, CameraDirector & GameplayBridge Integration
+// ---------------------------------------------------------------------------
+
+const cameraDirector = new CameraDirector();
+let shellPaused = false;
+
+const gameplayBridge = createGameplayBridge({
+  loadFighterVRM: async (slot, source) => {
+    const side: PlayerSide = slot === "p1" ? "P1" : "P2";
+    const tint = side === "P2" ? 0xff6666 : undefined;
+    let rig: NormalizedRig;
+    let name = "PROCEDURAL MANNEQUIN";
+
+    if (typeof source === "string") {
+      if (source === "mannequin") {
+        rig = createFallbackRig();
+        name = "PROCEDURAL MANNEQUIN";
+      } else {
+        rig = await loadFBXFromUrl(source, tint);
+        name = source.split("/").pop() ?? "FIGHTER";
+      }
+    } else {
+      name = source.name;
+      const lower = source.name.toLowerCase();
+      rig = lower.endsWith(".fbx")
+        ? await loadFBXFromFile(source, tint)
+        : await loadVRMFromFile(source);
+    }
+
+    await swapRig(side, rig);
+    return {
+      slot,
+      name,
+      isVRM: rig.isVRM,
+      dna: {
+        reach: Math.round(Math.min(100, (rig.segments.upperArmLen + rig.segments.lowerArmLen) * 140)),
+        startup: rig.isVRM ? 82 : 76,
+        weight: Math.round(Math.min(100, rig.segments.hipHeight * 80)),
+      },
+    };
+  },
+  startMatch: (config) => {
+    const nextMode: MatchMode =
+      config.ruleset.mode === "TRAINING"
+        ? "TRAINING"
+        : config.p2Control === "LOCAL_2P"
+          ? "LOCAL_2P"
+          : "VS_AI";
+    hud.currentMode = nextMode;
+    swapP2InputForMode(nextMode);
+    match.resetRound();
+    fightCamera.resetKOOrbit();
+    shellPaused = false;
+  },
+  resetMatch: () => {
+    match.p1Wins = 0;
+    match.p2Wins = 0;
+    match.resetRound();
+    fightCamera.resetKOOrbit();
+    shellPaused = false;
+  },
+  setPaused: (paused) => {
+    shellPaused = paused;
+  },
+  getMatchStats: () => {
+    const winner = match.matchWinner() === "P2" ? "p2" : "p1";
+    const winnerFighter = winner === "p1" ? p1 : p2;
+    return {
+      winner,
+      perfect: winnerFighter.hp >= 420,
+      p1Rounds: match.p1Wins,
+      p2Rounds: match.p2Wins,
+      totalDamageP1: Math.max(0, 420 - p2.hp),
+      totalDamageP2: Math.max(0, 420 - p1.hp),
+      maxComboP1: p2.combo.hits,
+      maxComboP2: p1.combo.hits,
+      counterHitsP1: 0,
+      counterHitsP2: 0,
+      forgedLandedP1: 0,
+      forgedLandedP2: 0,
+      fastestRoundSec: Math.max(1, Math.round(99 - match.roundTime)),
+    };
+  },
+  applyOutlinePreset: (slot, preset, durationSec) => {
+    postOutline.triggerPreset(slot, preset, durationSec);
+  },
+  setOutlineColor: (slot, colorHex) => {
+    postOutline.setStyle(slot, { color: colorHex, thickness: 1.25, opacity: 0.9, glow: 0.0 });
+  },
+  setOutlineEnabled: (enabled) => {
+    postOutline.enabled = enabled;
+  },
+  setDebugHitboxes: (enabled) => {
+    debugOverlay.setEnabled(enabled);
+    hud.syncDebugButton(enabled);
+  },
+  openMoveForge: (slot, _loadout, _onSave) => {
+    const f = slot === "p1" ? p1 : p2;
+    curveEditor.open(f.rig, f.position, f.facing, 0);
+  },
+});
+
+const uiManager = new UiManager(appEl, appStore);
+uiManager.registerScreen("TITLE", new TitleScreen(appStore));
+uiManager.registerScreen("MAIN_MENU", new MainMenuScreen(appStore));
+uiManager.registerScreen("LOBBY", new LobbyScreen(gameplayBridge));
+uiManager.registerScreen("CHAR_SELECT", new CharSelectScreen(gameplayBridge));
+uiManager.registerScreen("VS_SPLASH", new VsSplashScreen(gameplayBridge));
+uiManager.registerScreen("POST_MATCH", new PostMatchScreen(gameplayBridge));
+uiManager.registerPauseOverlay(new PauseAndSettingsOverlay(appStore, gameplayBridge));
+
+const syncShellVisibility = (): void => {
+  const s = appStore.getState();
+  cameraDirector.setScreen(s.screen);
+  hud.root.style.display = s.screen === "IN_MATCH" ? "" : "none";
+};
+appStore.subscribe(syncShellVisibility);
+uiManager.start();
+syncShellVisibility();
+
+// ---------------------------------------------------------------------------
 // First-gesture audio unlock
 // ---------------------------------------------------------------------------
 
@@ -331,6 +464,13 @@ function playMatchEvents(): void {
 }
 
 function fixedTick(): void {
+  const shellState = appStore.getState();
+  if (shellState.screen !== "IN_MATCH" || shellState.pauseOpen || shellPaused) {
+    p1.rig.update(FIXED_DT);
+    p2.rig.update(FIXED_DT);
+    return;
+  }
+
   if (lobby.isConnected) {
     lobby.sendInputMask(packInputs(keyboard, P1_KEYS));
   }
@@ -350,6 +490,11 @@ function fixedTick(): void {
           curveEditor.open(p1.rig, p1.position, p1.facing, 15);
         }
       }, 1200);
+    } else {
+      const winnerFighter = winner === "P1" ? p1 : p2;
+      cameraDirector.setWinnerX(winnerFighter.position.x);
+      appStore.setMatchStats(gameplayBridge.getMatchStats());
+      setTimeout(() => appStore.setScreen("POST_MATCH"), 1400);
     }
   }
 
@@ -385,7 +530,9 @@ function render(dt: number): void {
   elapsedTime += dt;
   curveEditor.update(dt);
   updateStage(stage, elapsedTime);
-  fightCamera.update(p1.position.x, p2.position.x, p1.position.y, p2.position.y, dt);
+  if (!cameraDirector.update(fightCamera.camera, dt)) {
+    fightCamera.update(p1.position.x, p2.position.x, p1.position.y, p2.position.y, dt);
+  }
   updateLimbSmears();
   vfx.update();
 

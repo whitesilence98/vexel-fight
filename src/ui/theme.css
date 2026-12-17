@@ -1,0 +1,313 @@
+/* src/ui/theme.css
+ * Visual tokens & architectural components strictly implementing DESIGN.md.
+ * ZERO border-radius, ZERO heavy drop shadows, ZERO visible scrollbars.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap");
+
+:root {
+  /* Surfaces */
+  --bg-obsidian: #0a0c10;
+  --surface-glass: rgba(10, 12, 16, 0.78);
+  --surface-steel: rgba(20, 24, 33, 0.88);
+  --surface-elevated: rgba(28, 34, 46, 0.94);
+
+  /* Lines & Structure */
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-sharp: rgba(255, 255, 255, 0.28);
+  --border-gold: rgba(212, 175, 55, 0.72);
+
+  /* Brand & Fighter Accents */
+  --accent-gold: #d4af37;
+  --accent-gold-bright: #f5d76e;
+  --p1-cyan: #38bdf8;
+  --p2-crimson: #fb7185;
+  --alert-counter: #ff4d4f;
+  --accent-forge: #ff8c00;
+
+  /* Typography */
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --font-display: "Barlow Condensed", "Rajdhani", "Oswald", "Segoe UI", sans-serif;
+  --font-ui: "Inter", "Space Grotesk", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Consolas", monospace;
+
+  --snap-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --chamfer-sm: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --chamfer-md: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+html,
+body {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+.shell-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.shell-screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.shell-interactive {
+  pointer-events: auto;
+}
+
+.tac-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tac-panel {
+  position: relative;
+  background: var(--surface-glass);
+  border: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-sharp);
+  backdrop-filter: blur(8px);
+  clip-path: var(--chamfer-md);
+}
+
+.tac-panel-steel {
+  position: relative;
+  background: var(--surface-steel);
+  border: 1px solid var(--border-sharp);
+  border-top: 1px solid var(--border-gold);
+  backdrop-filter: blur(8px);
+  clip-path: var(--chamfer-sm);
+}
+
+.tac-micro-label {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.tac-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tac-hazard-strip {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(212, 175, 55, 0.2),
+    rgba(212, 175, 55, 0.2) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+/* --- Blade Button (Primary Interactive Primitive) --- */
+.blade-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: clamp(9px, 1.1vh, 12px) 18px clamp(9px, 1.1vh, 12px) 16px;
+  background: var(--surface-glass);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--border-sharp);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: clamp(15px, 1.55vw, 18px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  outline: none;
+  backdrop-filter: blur(8px);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  will-change: transform, opacity;
+  transition:
+    transform 110ms var(--snap-ease),
+    background 110ms var(--snap-ease),
+    border-color 110ms var(--snap-ease),
+    color 110ms var(--snap-ease);
+}
+
+.blade-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  background: linear-gradient(225deg, var(--border-sharp) 48%, transparent 52%);
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 110ms var(--snap-ease);
+}
+
+.blade-btn:hover::after,
+.blade-btn.is-focused::after {
+  background: linear-gradient(225deg, var(--accent-gold) 48%, transparent 52%);
+  opacity: 1;
+}
+
+.blade-btn .blade-sub {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.blade-btn:hover,
+.blade-btn.is-focused {
+  transform: translateX(6px);
+  background: var(--surface-elevated);
+  border-color: var(--border-gold);
+  border-left-color: var(--accent-gold);
+  color: var(--accent-gold-bright);
+}
+
+.blade-btn:hover .blade-sub,
+.blade-btn.is-focused .blade-sub {
+  color: var(--text-primary);
+}
+
+.blade-btn.accent-p1:hover,
+.blade-btn.accent-p1.is-focused {
+  border-color: var(--p1-cyan);
+  border-left-color: var(--p1-cyan);
+  color: var(--p1-cyan);
+}
+
+.blade-btn.accent-p2:hover,
+.blade-btn.accent-p2.is-focused {
+  border-color: var(--p2-crimson);
+  border-left-color: var(--p2-crimson);
+  color: var(--p2-crimson);
+}
+
+.blade-btn.is-locked {
+  border-color: var(--accent-gold-bright);
+  border-left-color: var(--accent-gold-bright);
+  background: rgba(212, 175, 55, 0.2);
+  animation: tac-lock-flash 160ms var(--snap-ease);
+}
+
+@keyframes tac-lock-flash {
+  0% {
+    opacity: 0.65;
+    transform: translateX(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(6px);
+  }
+}
+
+@keyframes tac-screen-snap {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.shell-screen > * {
+  animation: tac-screen-snap 140ms var(--snap-ease);
+}
+
+/* --- Stat Bar --- */
+.tac-stat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tac-stat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tac-stat-track {
+  width: 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+}
+
+.tac-stat-fill {
+  height: 100%;
+  background: var(--accent-gold);
+  transition: width 150ms var(--snap-ease);
+}
+
+/* --- Toast Notification --- */
+.tac-toast-host {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.tac-toast {
+  padding: 10px 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-gold);
+  border-left: 3px solid var(--accent-gold);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  clip-path: var(--chamfer-sm);
+  opacity: 1;
+  transition: opacity 160ms var(--snap-ease), transform 160ms var(--snap-ease);
+}
+
+.tac-toast.is-hiding {
+  opacity: 0;
+  transform: translateX(12px);
+}
