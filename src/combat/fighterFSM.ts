@@ -381,6 +381,10 @@ export class Fighter {
     void airOnly;
 
     const motion = this.input.parseMotion();
+    if (this.input.justPressed("FORGE") && !this.isAirborne) {
+      const slot = dir === 1 || dir === 2 || dir === 3 ? "623HS" : "236S";
+      return this.startMove(this.resolveMove(slot)!);
+    }
     if (this.input.justPressed("S") && motion === "236" && !this.isAirborne) {
       return this.startMove(this.resolveMove("236S")!);
     }
@@ -412,6 +416,12 @@ export class Fighter {
 
     const dir = this.readInputDir();
     const motion = this.input.parseMotion();
+    if (this.input.justPressed("FORGE")) {
+      const slot = dir === 1 || dir === 2 || dir === 3 ? "623HS" : "236S";
+      if (this.currentMove.cancelRoutes.includes(slot)) {
+        return this.startMove(this.resolveMove(slot)!, true);
+      }
+    }
     if (this.input.justPressed("S") && motion === "236" && this.currentMove.cancelRoutes.includes("236S")) {
       return this.startMove(this.resolveMove("236S")!, true);
     }

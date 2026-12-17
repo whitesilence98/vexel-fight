@@ -100,7 +100,7 @@ export interface NormalizedRig {
 // Input
 // ---------------------------------------------------------------------------
 
-export type ButtonName = "P" | "K" | "S" | "HS" | "D" | "RC" | "BURST";
+export type ButtonName = "P" | "K" | "S" | "HS" | "D" | "RC" | "BURST" | "FORGE";
 
 /** Numpad notation: 1-9, 5 = neutral. Already facing-normalized. */
 export type NumpadDir =

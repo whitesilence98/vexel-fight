@@ -18,6 +18,7 @@ export interface KeyMap {
   D: string;
   RC: string;
   BURST: string;
+  FORGE: string;
 }
 
 export const P1_KEYS: KeyMap = {
@@ -32,6 +33,7 @@ export const P1_KEYS: KeyMap = {
   D: "KeyK",
   RC: "KeyL",
   BURST: "Space",
+  FORGE: "KeyH",
 };
 
 export const P2_KEYS: KeyMap = {
@@ -46,9 +48,10 @@ export const P2_KEYS: KeyMap = {
   D: "Numpad2",
   RC: "Numpad3",
   BURST: "Numpad0",
+  FORGE: "Numpad7",
 };
 
-const ALL_BUTTONS: ButtonName[] = ["P", "K", "S", "HS", "D", "RC", "BURST"];
+const ALL_BUTTONS: ButtonName[] = ["P", "K", "S", "HS", "D", "RC", "BURST", "FORGE"];
 
 /** Converts held up/down/left/right booleans (world space) into a facing-normalized numpad digit. */
 function toNumpadDir(up: boolean, down: boolean, left: boolean, right: boolean, facing: 1 | -1): NumpadDir {

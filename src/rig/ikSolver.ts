@@ -42,6 +42,9 @@ const s_aLocalUpper = new THREE.Vector3();
 const s_aLocalLower = new THREE.Vector3();
 const s_upperWorldQuat = new THREE.Quaternion();
 const s_lowerWorldQuat = new THREE.Quaternion();
+const s_restWorldQuat = new THREE.Quaternion();
+const s_swingWorld = new THREE.Quaternion();
+const s_curDir = new THREE.Vector3();
 const s_delta = new THREE.Quaternion();
 const s_fallbackUp = new THREE.Vector3(0, 1, 0);
 const s_fallbackRight = new THREE.Vector3(1, 0, 0);
@@ -135,19 +138,33 @@ export function applyTwoBoneIK(
   s_lowerDir.subVectors(ik.endWorld, ik.midWorld);
   safeNormalize(s_lowerDir);
 
-  // Minimal-rotation "aim" quaternion: maps the bind-local child direction
-  // onto the desired world direction. This IS the bone's full world quaternion
-  // (world rotation maps local-frame vectors to world-frame vectors).
-  s_upperWorldQuat.setFromUnitVectors(s_aLocalUpper, s_upperDir);
-  s_lowerWorldQuat.setFromUnitVectors(s_aLocalLower, s_lowerDir);
-
+  // Swing-from-rest-world-orientation: preserves each bone's native bind roll/twist
+  // across both VRM 1.0 and Mixamo/FBX skeletons (no 180° shin/forearm flip).
   const upperNode = chain.upper.node;
+  upperNode.quaternion.copy(chain.upper.restQuat);
+  upperNode.updateMatrix();
+  upperNode.updateMatrixWorld(false);
+  upperNode.getWorldQuaternion(s_restWorldQuat);
+  s_curDir.copy(s_aLocalUpper).applyQuaternion(s_restWorldQuat);
+  safeNormalize(s_curDir);
+  s_swingWorld.setFromUnitVectors(s_curDir, s_upperDir);
+  s_upperWorldQuat.copy(s_swingWorld).multiply(s_restWorldQuat);
+
   worldQuatToLocalDelta(upperNode, chain.upper.restQuat, s_upperWorldQuat, s_delta);
   upperNode.quaternion.copy(chain.upper.restQuat).multiply(s_delta);
   upperNode.updateMatrix();
   upperNode.updateMatrixWorld(false);
 
   const lowerNode = chain.lower.node;
+  lowerNode.quaternion.copy(chain.lower.restQuat);
+  lowerNode.updateMatrix();
+  lowerNode.updateMatrixWorld(false);
+  lowerNode.getWorldQuaternion(s_restWorldQuat);
+  s_curDir.copy(s_aLocalLower).applyQuaternion(s_restWorldQuat);
+  safeNormalize(s_curDir);
+  s_swingWorld.setFromUnitVectors(s_curDir, s_lowerDir);
+  s_lowerWorldQuat.copy(s_swingWorld).multiply(s_restWorldQuat);
+
   worldQuatToLocalDelta(lowerNode, chain.lower.restQuat, s_lowerWorldQuat, s_delta);
   lowerNode.quaternion.copy(chain.lower.restQuat).multiply(s_delta);
   lowerNode.updateMatrix();

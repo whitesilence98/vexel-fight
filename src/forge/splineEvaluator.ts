@@ -5,7 +5,7 @@
 // counter-balance limb motion, and stable pole vectors.
 
 import * as THREE from "three";
-import { clamp, safeNormalize } from "../core/math.ts";
+import { clamp, safeNormalize, worldQuatToLocalDelta } from "../core/math.ts";
 import type { BoneRest, NormalizedRig } from "../core/types.ts";
 import { applyTwoBoneIK } from "../rig/ikSolver.ts";
 import {
@@ -42,6 +42,22 @@ const s_footTargetL = new THREE.Vector3();
 const s_footTargetR = new THREE.Vector3();
 const s_euler = new THREE.Euler();
 const s_quatDelta = new THREE.Quaternion();
+const s_boneRestWorld = new THREE.Quaternion();
+const s_desiredWorld = new THREE.Quaternion();
+const s_localDelta = new THREE.Quaternion();
+
+/** Applies a world-space rotation delta on top of a bone's rest orientation. */
+function applyWorldDeltaOverRest(bone: BoneRest, worldDelta: THREE.Quaternion): void {
+  bone.node.quaternion.copy(bone.restQuat);
+  bone.node.updateMatrix();
+  bone.node.updateMatrixWorld(false);
+  bone.node.getWorldQuaternion(s_boneRestWorld);
+  s_desiredWorld.copy(worldDelta).multiply(s_boneRestWorld);
+  worldQuatToLocalDelta(bone.node, bone.restQuat, s_desiredWorld, s_localDelta);
+  bone.node.quaternion.copy(bone.restQuat).multiply(s_localDelta);
+  bone.node.updateMatrix();
+  bone.node.updateMatrixWorld(false);
+}
 
 /** Returns limb segment lengths (l1, l2) and R_max = l1 + l2. */
 export function getLimbLengths(
@@ -164,9 +180,21 @@ function applySplineAtT(
   const { l1, l2, rMax, isLeg } = getLimbLengths(rig, curve.limb);
   const hipH = rig.segments.hipHeight;
 
-  // Reset root to base combat position & facing
+  // Reset root to base combat position & facing (matching FighterFSM)
   rig.root.position.copy(rootPos);
-  rig.root.rotation.set(0, facing === 1 ? Math.PI * 0.5 : -Math.PI * 0.5, 0);
+  const rootYaw = rig.hasClips
+    ? (facing === 1 ? 0 : -Math.PI * 0.76)
+    : (facing === 1 ? 0 : Math.PI);
+  rig.root.rotation.set(0, rootYaw, 0);
+
+  // Clear leftover clip rotations on upper-body IK joints (keep FBX legs/head intact on arm strikes)
+  const resetBones = isLeg || !rig.hasClips
+    ? (["leftShoulder", "rightShoulder", "neck", "head", "leftHand", "rightHand", "leftFoot", "rightFoot"] as const)
+    : (["leftShoulder", "rightShoulder", "leftHand", "rightHand"] as const);
+  for (const name of resetBones) {
+    const b = rig.getBone(name);
+    if (b) b.node.quaternion.copy(b.restQuat);
+  }
   rig.root.updateMatrixWorld(true);
 
   evaluateExactApexBezier(curve.p0, curve.p1, curve.p2, t, s_pos, s_tan);
@@ -198,28 +226,28 @@ function applySplineAtT(
     spinePitch = clamp((excess / rMax) * 0.65, 0, MAX_SPINE_PITCH) * bleed;
   }
 
-  // 2. Pelvis & Chest Twist proportional to horizontal velocity B'_x(t)
+  // 2. Pelvis & Chest Twist proportional to horizontal velocity B'_x(t) (world-space delta)
   const velX = clamp(s_tan.u, -2.5, 2.5);
   const twistScale = 1 - recoveryReturn;
   const hips = rig.getBone("hips");
   const spine = rig.getBone("spine");
   const chest = rig.getBone("chest");
 
-  if (hips) {
-    s_euler.set(0, velX * 0.14 * facing * twistScale, 0);
-    s_quatDelta.setFromEuler(s_euler);
-    hips.node.quaternion.copy(hips.restQuat).multiply(s_quatDelta);
+  if (hips && (!rig.hasClips || isLeg)) {
     hips.node.position.copy(hips.restPos);
+    s_euler.set(0, velX * 0.14 * facing * twistScale, 0, "YXZ");
+    s_quatDelta.setFromEuler(s_euler);
+    applyWorldDeltaOverRest(hips, s_quatDelta);
   }
   if (spine) {
-    s_euler.set(spinePitch, velX * 0.12 * facing * twistScale, 0);
+    s_euler.set(0, velX * 0.12 * facing * twistScale, -facing * spinePitch, "YXZ");
     s_quatDelta.setFromEuler(s_euler);
-    spine.node.quaternion.copy(spine.restQuat).multiply(s_quatDelta);
+    applyWorldDeltaOverRest(spine, s_quatDelta);
   }
   if (chest) {
-    s_euler.set(spinePitch * 0.5, velX * 0.18 * facing * twistScale, 0);
+    s_euler.set(0, velX * 0.18 * facing * twistScale, -facing * spinePitch * 0.5, "YXZ");
     s_quatDelta.setFromEuler(s_euler);
-    chest.node.quaternion.copy(chest.restQuat).multiply(s_quatDelta);
+    applyWorldDeltaOverRest(chest, s_quatDelta);
   }
 
   rig.root.updateMatrixWorld(true);
@@ -271,27 +299,29 @@ function applySplineAtT(
     );
   }
 
-  // Plant non-striking feet on the floor
-  if (hips) hips.node.getWorldPosition(s_hipsWorld);
-  const stanceHalf = 0.24;
-  if (curve.limb !== "leftLeg") {
-    const leftLeg = getChainBones(rig, "leftLeg");
-    if (leftLeg) {
-      leftLeg.upper.node.getWorldPosition(s_socketWorld);
-      s_footTargetL.set(rig.root.position.x - facing * stanceHalf, FOOT_SOLE_HEIGHT, -0.1);
-      s_pole.set(facing, 0.15, -0.2);
-      safeNormalize(s_pole);
-      applyTwoBoneIK(leftLeg, s_socketWorld, s_footTargetL, s_pole, rig.segments.upperLegLen, rig.segments.lowerLegLen);
+  // Plant non-striking feet on the floor (skip on FBX arm strikes so idle leg stance stays natural)
+  if (!rig.hasClips || isLeg) {
+    if (hips) hips.node.getWorldPosition(s_hipsWorld);
+    const stanceHalf = 0.24;
+    if (curve.limb !== "leftLeg") {
+      const leftLeg = getChainBones(rig, "leftLeg");
+      if (leftLeg) {
+        leftLeg.upper.node.getWorldPosition(s_socketWorld);
+        s_footTargetL.set(rig.root.position.x - facing * stanceHalf, FOOT_SOLE_HEIGHT, -0.1);
+        s_pole.set(facing, 0.15, -0.2);
+        safeNormalize(s_pole);
+        applyTwoBoneIK(leftLeg, s_socketWorld, s_footTargetL, s_pole, rig.segments.upperLegLen, rig.segments.lowerLegLen);
+      }
     }
-  }
-  if (curve.limb !== "rightLeg") {
-    const rightLeg = getChainBones(rig, "rightLeg");
-    if (rightLeg) {
-      rightLeg.upper.node.getWorldPosition(s_socketWorld);
-      s_footTargetR.set(rig.root.position.x + facing * stanceHalf, FOOT_SOLE_HEIGHT, 0.1);
-      s_pole.set(facing, 0.15, 0.2);
-      safeNormalize(s_pole);
-      applyTwoBoneIK(rightLeg, s_socketWorld, s_footTargetR, s_pole, rig.segments.upperLegLen, rig.segments.lowerLegLen);
+    if (curve.limb !== "rightLeg") {
+      const rightLeg = getChainBones(rig, "rightLeg");
+      if (rightLeg) {
+        rightLeg.upper.node.getWorldPosition(s_socketWorld);
+        s_footTargetR.set(rig.root.position.x + facing * stanceHalf, FOOT_SOLE_HEIGHT, 0.1);
+        s_pole.set(facing, 0.15, 0.2);
+        safeNormalize(s_pole);
+        applyTwoBoneIK(rightLeg, s_socketWorld, s_footTargetR, s_pole, rig.segments.upperLegLen, rig.segments.lowerLegLen);
+      }
     }
   }
 
